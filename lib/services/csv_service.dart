@@ -1,8 +1,9 @@
-import 'package:http/http.dart' as http;
+import 'data_cache.dart';
 import 'package:csv/csv.dart';
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 import '../constants/app_constants.dart';
+import '../models/mushroom_species.dart';
 import '../models/cloud_spot.dart';
 import '../utils/cloud_utils.dart';
 import '../utils/date_utils.dart';
@@ -38,13 +39,12 @@ class CsvService {
   }
 
   static Future<void> _loadCsv() async {
-    final response = await http.get(Uri.parse(
+    final raw = await DataCache.fetchText(
       'https://raw.githubusercontent.com/tommyiaq/privacy-policy/main/assets/pluvio_completi.csv',
-    ));
-    if (response.statusCode != 200) {
+    );
+    if (raw == null) {
       throw Exception('Failed to load CSV');
     }
-    final raw = response.body;
     final rows = const CsvToListConverter(fieldDelimiter: ',', eol: '\n').convert(raw);
     _csvRowsCache = rows;
     _csvHeaderCache = rows[0];
@@ -59,13 +59,12 @@ class CsvService {
   }
 
   static Future<void> _loadTempCsv() async {
-    final response = await http.get(Uri.parse(
+    final raw = await DataCache.fetchText(
       'https://raw.githubusercontent.com/tommyiaq/privacy-policy/main/assets/temp_completi.csv',
-    ));
-    if (response.statusCode != 200) {
+    );
+    if (raw == null) {
       throw Exception('Failed to load temperature CSV');
     }
-    final raw = response.body;
     final rows = const CsvToListConverter(fieldDelimiter: ',', eol: '\n').convert(raw);
     _tempCsvRowsCache = rows;
     _tempCsvHeaderCache = rows[0];
@@ -169,7 +168,7 @@ class CsvService {
   /// Returns the rain column indices per station, plus the acceleration
   /// applied (display only).
   static Future<Map<String, Map<String, dynamic>>> computeQualifyingDays(
-      DateTime target, String mushroomType) async {
+      DateTime target, MushroomSpecies species) async {
     await ensureCsvLoaded();
     await ensureTempCsvLoaded();
 
@@ -202,12 +201,8 @@ class CsvService {
     }
     tempCols.sort((a, b) => a.value.compareTo(b.value));
 
-    final baseLo = mushroomType == 'Porcini'
-        ? AppConstants.porciniDateOffsetEnd
-        : AppConstants.giallarelleeDateOffsetEnd;
-    final baseHi = mushroomType == 'Porcini'
-        ? AppConstants.porciniDateOffsetStart
-        : AppConstants.giallarelleeDateOffsetStart;
+    final baseLo = species.lagMinDays;
+    final baseHi = species.lagMaxDays;
 
     final out = <String, Map<String, dynamic>>{};
     for (final row in tempRows.skip(1)) {
@@ -292,7 +287,7 @@ class CsvService {
   /// Home: each station gets its own rain window, slid later by its own heat.
   static Future<List<CloudSpot>> loadCloudSpotsForDate(
     DateTime target,
-    String mushroomType,
+    MushroomSpecies species,
   ) async {
     await ensureCsvLoaded();
     final header = _csvHeaderCache!;
@@ -301,7 +296,7 @@ class CsvService {
         (h) => h is String && _dateColumn.hasMatch(h));
     if (!hasDates) return [];
 
-    final qualifying = await computeQualifyingDays(target, mushroomType);
+    final qualifying = await computeQualifyingDays(target, species);
     final daysByStation = <String, List<int>>{};
     final accelByStation = <String, int>{};
     final tempByStation = <String, double>{};
@@ -313,7 +308,6 @@ class CsvService {
     });
 
     return _buildSpots(
-      mushroomType: mushroomType,
       isArchivio: false,
       target: target,
       extraArgs: {
@@ -328,8 +322,7 @@ class CsvService {
   /// station. Unchanged behaviour.
   static Future<List<CloudSpot>> loadCloudSpots(
     String start,
-    String end,
-    String mushroomType, {
+    String end, {
     bool isArchivio = false,
   }) async {
     await ensureCsvLoaded();
@@ -342,7 +335,6 @@ class CsvService {
         : List.generate(endIdx - startIdx + 1, (i) => startIdx + i);
 
     return _buildSpots(
-      mushroomType: mushroomType,
       isArchivio: isArchivio,
       rangeStart: start,
       rangeEnd: end,
@@ -351,7 +343,6 @@ class CsvService {
   }
 
   static Future<List<CloudSpot>> _buildSpots({
-    required String mushroomType,
     required bool isArchivio,
     required Map<String, dynamic> extraArgs,
     DateTime? target,
@@ -370,7 +361,6 @@ class CsvService {
       'quotaIndex': header.indexOf("Quota"),
       'nameIndex': header.indexOf("Nome"),
       'indexIndex': header.indexOf("index"),
-      'mushroomType': mushroomType,
       ...extraArgs,
     });
 

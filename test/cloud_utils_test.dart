@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mappa_funghi_toscana/utils/cloud_utils.dart';
 import 'package:mappa_funghi_toscana/constants/app_constants.dart';
+import 'package:mappa_funghi_toscana/models/mushroom_species.dart';
 
 /// Real rainfall at Monticiano La Pineta (TOS03002742), 08/08 - 30/08/2026,
 /// the station where porcini were found on 30/08. Verified offline against
@@ -193,8 +194,10 @@ void main() {
 
   group('constants', () {
     test('the acceleration cap keeps porcini at a plausible minimum lag', () {
+      final porcini =
+          MushroomSpecies.builtIn.firstWhere((s) => s.id == 'porcini');
       final minLag =
-          AppConstants.porciniDateOffsetEnd - AppConstants.maxWarmthAccelerationDays;
+          porcini.lagMinDays - AppConstants.maxWarmthAccelerationDays;
       expect(minLag, greaterThanOrEqualTo(8),
           reason: 'porcini should not be predicted within a week of the rain');
     });

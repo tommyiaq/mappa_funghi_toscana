@@ -11,25 +11,13 @@ class AppConstants {
   static const double defaultMapZoom = 8.0;
   static const String mapTileUrlTemplate = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
   
-  // Mushroom types
-  static const List<String> mushroomTypes = ['Porcini', 'Giallarelle'];
-  
-  // Colors for different mushroom types
-  static const Map<String, Color> mushroomColors = {
-    'Porcini': Colors.red,
-    'Giallarelle': Colors.blue,
-  };
-  
+  // Species (names, colours, rain thresholds, lag windows, temperature
+  // bands) now live in MushroomSpecies and assets/specie.json in the data
+  // repo, so they can be changed without an app release.
+
   // Cloud overlay configuration
   static const double cloudOverlayOffset = 0.2;
   
-  // Date calculation constants.
-  // These are the BASE rain window, valid in cool weather. See the shift below.
-  static const int porciniDateOffsetStart = 17;
-  static const int porciniDateOffsetEnd = 12;
-  static const int giallarelleeDateOffsetStart = 12;
-  static const int giallarelleeDateOffsetEnd = 8;
-
   // Heat shortens the lag between the rain and the flush. At or below
   // tempPivotCelsius the base offsets apply unchanged; every degree of the
   // post-rain mean above it brings the flush one day forward. Evaluated per
@@ -65,30 +53,6 @@ class AppConstants {
   // 4 days keeps porcini at 8-13 instead of the base 12-17, and still
   // reproduces the Monticiano La Pineta find of 30/08/2026 (60.7 mm).
   static const int maxWarmthAccelerationDays = 4;
-
-  // Fruiting temperature range per species, tested against the mean of the
-  // daily mean temperatures over the fruttificazione window (days -9..-2).
-  //
-  // Giallarelle (Cantharellus cibarius var. pallens) upper bound lowered from
-  // 22 to 20 in Sept 2026. The literature puts ideal fruiting around 10-21 C
-  // of ambient air, and reports that hot dry summers suppress fruiting while
-  // cool moist ones produce abundant flushes. 21 is an AMBIENT figure, while
-  // this range is tested against the mean of daily MEAN temperatures, which
-  // sits several degrees below the daytime maximum -- a daily mean of 21 C in
-  // Tuscany implies highs near 28 C. So 20 on this metric is still lenient
-  // against the sources.
-  //
-  // Note the 22.5 C often quoted for C. cibarius is the lab optimum for
-  // MYCELIAL growth, not for fruiting, and fruiting wants it cooler than the
-  // mycelium does -- it is not an upper bound for this filter.
-  //
-  // The 2 C floor is deliberately generous: chanterelles fruit well into cold
-  // Tuscan autumns, and on a daily-mean metric a higher floor would erase the
-  // late season.
-  static const Map<String, List<double>> mushroomTempRanges = {
-    'Porcini': [6.0, 26.0],
-    'Giallarelle': [2.0, 20.0],
-  };
 
   // Stations without a thermometer get an interpolated temperature, which
   // carries about a degree of error (RMSE 1.0 C, p95 2.0 C), so they are

@@ -4,6 +4,8 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../constants/app_constants.dart';
 import '../models/cloud_spot.dart';
+import '../models/mushroom_species.dart';
+import '../services/species_service.dart';
 import '../services/csv_service.dart';
 import '../utils/marker_utils.dart';
 import '../widgets/mushroom_selector.dart';
@@ -31,16 +33,21 @@ class _MapViewState extends State<MapView> {
   DateTime? minCsvDate;
   DateTime? maxCsvDate;
 
-  // Mushroom selection state
-  final List<String> mushroomTypes = AppConstants.mushroomTypes;
-  List<bool> selectedMushrooms = [true, true];
+  // Mushroom selection state. The species come from the data repo, so the
+  // list length is only known once they have loaded -- it starts empty rather
+  // than assuming the two that used to be hard-coded.
+  List<MushroomSpecies> species = [];
+  List<bool> selectedMushrooms = [];
 
   // Day selection state for Home
   int selectedDayIndex = 0;
 
-  // Map data
+  // Map data. Spots stay per species, because each draws its own coloured
+  // overlay; markers are one flat list, because a station showing several
+  // species gets ONE combined marker rather than several stacked exactly on
+  // top of each other.
   Map<String, List<CloudSpot>> mushroomSpots = {};
-  Map<String, List<Marker>> mushroomMarkers = {};
+  List<Marker> markers = [];
 
   // Debounce timer
   Timer? _debounceDayPicker;
@@ -49,6 +56,14 @@ class _MapViewState extends State<MapView> {
   /// flash on every reload, because the marker map is empty until the fetch
   /// and filtering finish.
   bool _isLoading = true;
+
+  /// Only true once a load has been running long enough to be worth showing.
+  /// Recomputing from data already in memory takes a few milliseconds, and a
+  /// bar that flashes on every day change reads as slower, not faster.
+  bool _showProgress = false;
+  Timer? _progressTimer;
+
+  static const Duration _progressDelay = Duration(milliseconds: 300);
 
   @override
   void initState() {
@@ -59,12 +74,20 @@ class _MapViewState extends State<MapView> {
   @override
   void dispose() {
     _debounceDayPicker?.cancel();
+    _progressTimer?.cancel();
     super.dispose();
   }
 
   Future<void> _initializeData() async {
+    // Species first: the selector and every load below are driven by them.
+    // SpeciesService falls back to the built-in list, so this never leaves
+    // the map without species.
+    final loaded = await SpeciesService.active();
     final dateInfo = await CsvService.getAvailableDatesAndRange();
+    if (!mounted) return;
     setState(() {
+      species = loaded;
+      selectedMushrooms = List<bool>.filled(loaded.length, true);
       availableDates = dateInfo.availableDates;
       minCsvDate = dateInfo.minDate;
       maxCsvDate = dateInfo.maxDate;
@@ -76,6 +99,10 @@ class _MapViewState extends State<MapView> {
 
   Future<void> _loadAndSetClouds() async {
     if (mounted) setState(() => _isLoading = true);
+    _progressTimer?.cancel();
+    _progressTimer = Timer(_progressDelay, () {
+      if (mounted && _isLoading) setState(() => _showProgress = true);
+    });
     try {
       if (widget.isArchivio) {
         await _loadArchivioData();
@@ -83,7 +110,13 @@ class _MapViewState extends State<MapView> {
         await _loadHomeData();
       }
     } finally {
-      if (mounted) setState(() => _isLoading = false);
+      _progressTimer?.cancel();
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _showProgress = false;
+        });
+      }
     }
   }
 
@@ -96,23 +129,25 @@ class _MapViewState extends State<MapView> {
     if (widget.isArchivio || _isLoading) return false;
     // Unchecking every mushroom is not a prediction of absence.
     if (!selectedMushrooms.contains(true)) return false;
-    return mushroomMarkers.values.every((markers) => markers.isEmpty);
+    return markers.isEmpty;
   }
 
   Future<void> _loadArchivioData() async {
     if (startDate == null || endDate == null) return;
     
+    // Archivio is species-agnostic: it shows rainfall, so it asks for no
+    // species and applies no fruiting filter.
     final cloudSpots = await CsvService.loadCloudSpots(
-      startDate!, 
-      endDate!, 
-      'Porcini',
+      startDate!,
+      endDate!,
       isArchivio: true,
     );
+    if (!mounted) return;
     setState(() {
-      mushroomSpots['Porcini'] = cloudSpots;
-      mushroomMarkers['Porcini'] = buildMarkers(
+      mushroomSpots = {'pioggia': cloudSpots};
+      markers = buildMarkers(
         spots: cloudSpots,
-        mushroomType: 'Porcini',
+        species: null,
         isArchivio: widget.isArchivio,
         context: context,
       );
@@ -123,37 +158,35 @@ class _MapViewState extends State<MapView> {
     final now = DateTime.now();
     final selectedDate = now.add(Duration(days: selectedDayIndex));
     Map<String, List<CloudSpot>> newSpots = {};
-    Map<String, List<Marker>> newMarkers = {};
+    final List<MushroomSpecies> shown = [];
 
-    for (int i = 0; i < mushroomTypes.length; i++) {
-      if (!selectedMushrooms[i]) continue;
-      
-      final type = mushroomTypes[i];
+    for (int i = 0; i < species.length; i++) {
+      if (i >= selectedMushrooms.length || !selectedMushrooms[i]) continue;
+
+      final s = species[i];
 
       // The rain window is now per station (heat slides it later), so there is
       // no single range to validate up front. The target day itself need not be
       // in the data either -- the selector offers six days ahead -- so the
       // service locates it by date arithmetic and clamps the window.
-      final spots = await CsvService.loadCloudSpotsForDate(selectedDate, type);
+      final spots = await CsvService.loadCloudSpotsForDate(selectedDate, s);
 
-      newSpots[type] = spots;
-      if (mounted) {
-        newMarkers[type] = buildMarkers(
-          spots: spots,
-          mushroomType: type,
-          isArchivio: widget.isArchivio,
-          context: context,
-          applyTemperatureFilter: true,
-        );
-      }
+      newSpots[s.id] = spots;
+      shown.add(s);
     }
 
-    if (mounted) {
-      setState(() {
-        mushroomSpots = newSpots;
-        mushroomMarkers = newMarkers;
-      });
-    }
+    if (!mounted) return;
+    // Built in one pass so stations carrying several species are merged into
+    // a single stacked marker.
+    final combined = buildCombinedMarkers(
+      species: shown,
+      spotsBySpecies: newSpots,
+      context: context,
+    );
+    setState(() {
+      mushroomSpots = newSpots;
+      markers = combined;
+    });
   }
 
   void _onMushroomSelectionChanged(List<bool> newSelection) {
@@ -211,7 +244,7 @@ class _MapViewState extends State<MapView> {
         children: [
           Expanded(
             child: MushroomSelector(
-              mushroomTypes: mushroomTypes,
+              mushroomTypes: [for (final s in species) s.name],
               selectedMushrooms: selectedMushrooms,
               onSelectionChanged: _onMushroomSelectionChanged,
             ),
@@ -254,6 +287,13 @@ class _MapViewState extends State<MapView> {
       child: Stack(
         children: [
           _buildFlutterMap(),
+          if (_showProgress)
+            const Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: LinearProgressIndicator(minHeight: 3),
+            ),
           if (_showNoSpotsMessage) _buildNoSpotsMessage(),
         ],
       ),
@@ -321,16 +361,25 @@ class _MapViewState extends State<MapView> {
               opacity: 1.0,
               imageProvider: GradientCloudImage(
                 opacity: spot.opacity,
-                color: AppConstants.mushroomColors[entry.key] ?? Colors.grey,
+                color: _overlayColor(entry.key),
               ),
             ),
       ],
     );
   }
 
+  /// Overlay tint for a species id. Archivio keys its single layer
+  /// 'pioggia', which matches no species and falls back to grey.
+  Color _overlayColor(String speciesId) {
+    for (final s in species) {
+      if (s.id == speciesId) return s.color;
+    }
+    return Colors.grey;
+  }
+
   Widget _buildMarkerLayer() {
     return MarkerLayer(
-      markers: mushroomMarkers.values.expand((markers) => markers).toList(),
+      markers: markers,
     );
   }
 }
