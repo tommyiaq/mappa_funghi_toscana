@@ -27,6 +27,28 @@ class SpeciesService {
   /// the first run, which is how they behaved when they were bundled.
   static final Map<String, Uint8List> iconBytes = {};
 
+  static const String _compositeBase =
+      'https://raw.githubusercontent.com/tommyiaq/privacy-policy/main/assets/segnaposti/';
+
+  /// Ready-made marker images, by combination key (ids joined with '-').
+  ///
+  /// Composed and trimmed in the data repo rather than stacked here: the
+  /// icons carry different amounts of transparent margin, so a stack built
+  /// at runtime came out a different size for every combination.
+  static final Map<String, Uint8List> compositeBytes = {};
+
+  /// Fetches the combinations actually on screen. A miss is not a problem:
+  /// the caller stacks the icons itself.
+  static Future<void> preloadComposites(Iterable<String> keys) async {
+    await Future.wait([
+      for (final k in keys.toSet())
+        if (!compositeBytes.containsKey(k))
+          DataCache.fetch('$_compositeBase$k.png').then((bytes) {
+            if (bytes != null && bytes.isNotEmpty) compositeBytes[k] = bytes;
+          }).catchError((_) {}),
+    ]);
+  }
+
   /// The species to show, remote when usable and built-in otherwise.
   /// Cached for the session: the list changes rarely and every caller needs it.
   static Future<List<MushroomSpecies>> load() async {

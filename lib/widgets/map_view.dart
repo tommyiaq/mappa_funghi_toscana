@@ -176,6 +176,17 @@ class _MapViewState extends State<MapView> {
     }
 
     if (!mounted) return;
+
+    // Only the combinations actually on screen, so a map showing porcini
+    // alone never downloads the other thirty images.
+    final byStation =
+        groupSpotsByStation(species: shown, spotsBySpecies: newSpots);
+    await SpeciesService.preloadComposites([
+      for (final here in byStation.values)
+        combinationKey([for (final e in here) e.key]),
+    ]);
+    if (!mounted) return;
+
     // Built in one pass so stations carrying several species are merged into
     // a single stacked marker.
     final combined = buildCombinedMarkers(
@@ -342,28 +353,68 @@ class _MapViewState extends State<MapView> {
     );
   }
 
+  /// One gradient per STATION, not per species.
+  ///
+  /// The halo shows rain, which a station has once however many species
+  /// qualify on it. Drawing it per species stacked the same blob several
+  /// times in different colours, and since each blob spans ~40km they piled
+  /// into a wash with no readable colour. The species are already named by
+  /// the marker on top.
+  ///
+  /// Colour and opacity come from the first qualifying species in JSON
+  /// order: the same one the marker stack draws largest and furthest back,
+  /// so halo and mushroom agree.
   Widget _buildOverlayLayer() {
+    // Ceiling on the layer as a whole, not per halo: they overlap, and four
+    // at 0.5 each stack to opaque however low the single one is set.
+    return Opacity(
+      opacity: AppConstants.cloudLayerOpacity,
+      child: _buildClouds(),
+    );
+  }
+
+  Widget _buildClouds() {
+    // In JSON order, so the first species to claim a station keeps it.
+    // Archivio's single 'pioggia' layer matches no species and sorts last,
+    // which costs nothing: there it is the only layer.
+    final ordinate = mushroomSpots.entries.toList()
+      ..sort((a, b) {
+        int rango(String id) {
+          final i = species.indexWhere((s) => s.id == id);
+          return i < 0 ? species.length : i;
+        }
+        return rango(a.key).compareTo(rango(b.key));
+      });
+
+    final perStation = <String, MapEntry<String, CloudSpot>>{};
+    for (final entry in ordinate) {
+      for (final spot in entry.value) {
+        perStation.putIfAbsent(
+            '${spot.position.latitude},${spot.position.longitude}',
+            () => MapEntry(entry.key, spot));
+      }
+    }
+
     return OverlayImageLayer(
       overlayImages: [
-        for (final entry in mushroomSpots.entries)
-          for (final spot in entry.value)
-            OverlayImage(
-              bounds: LatLngBounds(
-                LatLng(
-                  spot.position.latitude - AppConstants.cloudOverlayOffset,
-                  spot.position.longitude - AppConstants.cloudOverlayOffset,
-                ),
-                LatLng(
-                  spot.position.latitude + AppConstants.cloudOverlayOffset,
-                  spot.position.longitude + AppConstants.cloudOverlayOffset,
-                ),
+        for (final entry in perStation.values)
+          OverlayImage(
+            bounds: LatLngBounds(
+              LatLng(
+                entry.value.position.latitude - AppConstants.cloudOverlayOffset,
+                entry.value.position.longitude - AppConstants.cloudOverlayOffset,
               ),
-              opacity: 1.0,
-              imageProvider: GradientCloudImage(
-                opacity: spot.opacity,
-                color: _overlayColor(entry.key),
+              LatLng(
+                entry.value.position.latitude + AppConstants.cloudOverlayOffset,
+                entry.value.position.longitude + AppConstants.cloudOverlayOffset,
               ),
             ),
+            opacity: 1.0,
+            imageProvider: GradientCloudImage(
+              opacity: entry.value.opacity,
+              color: _overlayColor(entry.key),
+            ),
+          ),
       ],
     );
   }

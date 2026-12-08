@@ -25,13 +25,17 @@ class GradientCloudImage extends ImageProvider<GradientCloudImage> {
     final center = Offset(size / 2, size / 2);
     final radius = size / 2;
 
+    // Both stops keep the species colour and differ only in alpha. Blending
+    // them onto Colors.transparent first -- which is transparent BLACK --
+    // made the halo fade to black before it faded out: visible as a dark
+    // ring on any colour, and as a black blob on a dark one.
     final paint = Paint()
       ..shader = ui.Gradient.radial(
         center,
         radius,
         [
-          Color.alphaBlend(color.withAlpha((opacity * 255).toInt()), Colors.transparent),
-          Color.alphaBlend(color.withAlpha(0), Colors.transparent),
+          color.withAlpha((opacity.clamp(0.0, 1.0) * 255).round()),
+          color.withAlpha(0),
         ],
         [0.0, 1.0],
         ui.TileMode.clamp,

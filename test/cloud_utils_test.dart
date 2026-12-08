@@ -207,9 +207,9 @@ void main() {
     test('below 10 mm is invisible, above 100 mm is capped', () {
       expect(computeOpacity(0), 0.0);
       expect(computeOpacity(10), 0.0);
-      expect(computeOpacity(100), 0.5);
-      expect(computeOpacity(250), 0.5);
-      expect(computeOpacity(55), closeTo(0.25, 0.001));
+      expect(computeOpacity(100), maxCloudOpacity);
+      expect(computeOpacity(250), maxCloudOpacity);
+      expect(computeOpacity(55), closeTo(maxCloudOpacity / 2, 0.001));
     });
   });
 }

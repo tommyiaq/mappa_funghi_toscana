@@ -15,6 +15,21 @@ class MushroomSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scelte = [
+      for (int i = 0; i < mushroomTypes.length; i++)
+        if (i < selectedMushrooms.length && selectedMushrooms[i])
+          mushroomTypes[i],
+    ];
+    // Prima che le specie arrivino non c'e' nulla da scegliere: dire
+    // 'Nessuno' farebbe credere a una scelta che l'utente non ha fatto.
+    final riassunto = mushroomTypes.isEmpty
+        ? ''
+        : scelte.isEmpty
+            ? 'Nessuno'
+            : scelte.length == mushroomTypes.length
+                ? 'Tutti'
+                : scelte.join(', ');
+
     return GestureDetector(
       onTap: () async {
         final List<bool> tempSelection = List.from(selectedMushrooms);
@@ -25,21 +40,25 @@ class MushroomSelector extends StatelessWidget {
               builder: (context, setState) {
                 return AlertDialog(
                   title: const Text('Seleziona tipi di fungo'),
-                  content: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (int i = 0; i < mushroomTypes.length; i++)
-                        CheckboxListTile(
-                          value: tempSelection[i],
-                          onChanged: (val) {
-                            setState(() {
-                              tempSelection[i] = val!;
-                            });
-                          },
-                          title: Text(mushroomTypes[i]),
-                          controlAffinity: ListTileControlAffinity.leading,
-                        ),
-                    ],
+                  // Scorrevole: su uno schermo basso le specie non ci stanno
+                  // tutte, e una Column fissa sfonderebbe il dialogo.
+                  content: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (int i = 0; i < mushroomTypes.length; i++)
+                          CheckboxListTile(
+                            value: tempSelection[i],
+                            onChanged: (val) {
+                              setState(() {
+                                tempSelection[i] = val!;
+                              });
+                            },
+                            title: Text(mushroomTypes[i]),
+                            controlAffinity: ListTileControlAffinity.leading,
+                          ),
+                      ],
+                    ),
                   ),
                   actions: [
                     TextButton(
@@ -69,14 +88,17 @@ class MushroomSelector extends StatelessWidget {
         ),
         child: Row(
           children: [
-            for (int i = 0; i < mushroomTypes.length; i++)
-              if (selectedMushrooms[i])
-                Row(children: [
-                  const Icon(Icons.check_circle, color: Colors.green, size: AppConstants.iconSize),
-                  const SizedBox(width: AppConstants.spacingSmall),
-                  Text(mushroomTypes[i]),
-                  const SizedBox(width: AppConstants.spacingMedium),
-                ])
+            Icon(Icons.check_circle,
+                color: scelte.isEmpty ? Colors.grey : Colors.green,
+                size: AppConstants.iconSize),
+            const SizedBox(width: AppConstants.spacingSmall),
+            // Una riga sola che si accorcia: elencare icona e nome di ogni
+            // specie sfondava il riquadro appena passavano di due, e un Row
+            // non taglia -- disegnava sopra l'intestazione.
+            Expanded(
+              child: Text(riassunto,
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
           ],
         ),
       ),

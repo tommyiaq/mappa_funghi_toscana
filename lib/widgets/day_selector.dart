@@ -18,6 +18,10 @@ class DaySelector extends StatelessWidget {
     
     return DropdownButtonFormField<int>(
       value: selectedDayIndex,
+      // Senza isExpanded la voce scelta si prende la larghezza che vuole e
+      // sborda dal riquadro: su telefono le etichette lunghe finivano
+      // sopra l'intestazione.
+      isExpanded: true,
       decoration: const InputDecoration(
         labelText: 'Giorno',
         border: OutlineInputBorder(),
@@ -35,7 +39,7 @@ class DaySelector extends StatelessWidget {
         }
         return DropdownMenuItem(
           value: i,
-          child: Text(label),
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
         );
       }),
       onChanged: (val) {

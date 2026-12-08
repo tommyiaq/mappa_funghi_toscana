@@ -118,8 +118,15 @@ int warmthAcceleration({
 }
 
 /// Computes the opacity for a cloud spot based on its value.
+///
+/// Per-halo. The halos overlap -- each spans ~44km over stations ~10km
+/// apart -- so this alone bounds nothing: four at 0.22 still stack to 0.63.
+/// The ceiling that keeps the map readable is on the whole layer, in
+/// [AppConstants.cloudLayerOpacity].
+const double maxCloudOpacity = 0.5;
+
 double computeOpacity(double value) {
-  if (value >= 100) return 0.5;
+  if (value >= 100) return maxCloudOpacity;
   if (value <= 10) return 0.0;
-  return ((value - 10) / 90 * 0.5).clamp(0.0, 0.5);
+  return ((value - 10) / 90 * maxCloudOpacity).clamp(0.0, maxCloudOpacity);
 }

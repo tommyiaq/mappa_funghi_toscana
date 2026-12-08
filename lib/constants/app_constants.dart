@@ -17,6 +17,11 @@ class AppConstants {
 
   // Cloud overlay configuration
   static const double cloudOverlayOffset = 0.2;
+
+  /// Hard ceiling on the rain layer as a whole. Applied once to the composed
+  /// layer, not per halo: however many pile up on the same ground, the map
+  /// underneath never goes below this much visible.
+  static const double cloudLayerOpacity = 0.6;
   
   // Heat shortens the lag between the rain and the flush. At or below
   // tempPivotCelsius the base offsets apply unchanged; every degree of the

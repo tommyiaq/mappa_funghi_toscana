@@ -116,6 +116,10 @@ Map<String, List<MapEntry<MushroomSpecies, CloudSpot>>> groupSpotsByStation({
   return byStation;
 }
 
+/// The data repo's filename for a combination: ids in file order.
+String combinationKey(Iterable<MushroomSpecies> species) =>
+    species.map((s) => s.id).join('-');
+
 /// Home's markers: ONE per station, carrying every species that qualifies
 /// there. The first species in the JSON is drawn largest and furthest back,
 /// each following one smaller and in front, so reordering the JSON reorders
@@ -147,28 +151,38 @@ List<Marker> buildCombinedMarkers({
               child: SizedBox(
                 width: base,
                 height: base,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    for (int i = 0; i < here.length; i++)
-                      () {
-                        // Size is the only cue, so shrink gently: a fifth
-                        // a step hit the floor by the fourth species.
-                        final size = base * (1 - 0.15 * i).clamp(0.5, 1.0);
-                        return Positioned(
-                          left: (base - size) / 2,
-                          bottom: 0,
-                          child: speciesIcon(here[i].key, size: size),
-                        );
-                      }(),
-                  ],
-                ),
+                child: _combinedImage(here) ??
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        for (int i = 0; i < here.length; i++)
+                          () {
+                            // Size is the only cue, so shrink gently: a fifth
+                            // a step hit the floor by the fourth species.
+                            final size = base * (1 - 0.15 * i).clamp(0.5, 1.0);
+                            return Positioned(
+                              left: (base - size) / 2,
+                              bottom: 0,
+                              child: speciesIcon(here[i].key, size: size),
+                            );
+                          }(),
+                      ],
+                    ),
               ),
             ),
           ),
         );
       }(),
   ];
+}
+
+/// The ready-made image for this combination, or null to stack by hand.
+Widget? _combinedImage(
+    List<MapEntry<MushroomSpecies, CloudSpot>> here) {
+  final bytes = SpeciesService.compositeBytes[combinationKey(
+      [for (final e in here) e.key])];
+  if (bytes == null) return null;
+  return Image.memory(bytes, fit: BoxFit.contain, gaplessPlayback: true);
 }
 
 /// One station's card. Lists every species that qualifies there, because
