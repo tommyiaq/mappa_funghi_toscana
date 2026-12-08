@@ -7,12 +7,7 @@ import '../services/species_service.dart';
 import '../widgets/rainfall_webview.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// The icon for one species: remote image when the data repo provides one,
-/// the bundled asset when it does not or cannot be fetched, and a plain pin
-/// in the species colour when there is neither.
-///
-/// The bundled fallback matters: it is what keeps the two shipped species
-/// drawing with no network, and what covers a bad URL in the JSON.
+/// Remote image, else the bundled asset, else a pin in the species colour.
 Widget speciesIcon(MushroomSpecies? species, {double size = 30}) {
   final pin = Icon(Icons.location_on,
       color: species?.color ?? Colors.red, size: size);
@@ -98,9 +93,7 @@ List<Marker> buildMarkers({
 
 /// Groups the qualifying spots by station, keeping the species in JSON order.
 ///
-/// Pure, so the merging can be tested without a map or a BuildContext: this
-/// is where a station showing several species becomes one stacked marker
-/// instead of several drawn exactly on top of each other.
+/// Pure, so it can be tested without a map or a BuildContext.
 Map<String, List<MapEntry<MushroomSpecies, CloudSpot>>> groupSpotsByStation({
   required List<MushroomSpecies> species,
   required Map<String, List<CloudSpot>> spotsBySpecies,
@@ -124,13 +117,9 @@ Map<String, List<MapEntry<MushroomSpecies, CloudSpot>>> groupSpotsByStation({
 }
 
 /// Home's markers: ONE per station, carrying every species that qualifies
-/// there.
-///
-/// Each species used to produce its own marker, all at the same station
-/// coordinates, so they sat exactly on top of one another and only the last
-/// one drawn was visible. Here they are stacked instead: the first species in
-/// the JSON is drawn largest and furthest back, each following one smaller
-/// and in front. Reordering the JSON reorders the stack -- no code change.
+/// there. The first species in the JSON is drawn largest and furthest back,
+/// each following one smaller and in front, so reordering the JSON reorders
+/// the stack.
 List<Marker> buildCombinedMarkers({
   required List<MushroomSpecies> species,
   required Map<String, List<CloudSpot>> spotsBySpecies,
@@ -138,47 +127,40 @@ List<Marker> buildCombinedMarkers({
 }) {
   final byStation = groupSpotsByStation(
       species: species, spotsBySpecies: spotsBySpecies);
-  // 25 is the size markers have always been; the stack must not make the
-  // common single-species marker any bigger than it was.
   const base = 25.0;
-  const step = 7.0; // how far each smaller icon sits forward
 
   return [
     for (final entry in byStation.entries)
       () {
         final here = entry.value;
-        final width = base + step * (here.length - 1);
         return Marker(
           point: here.first.value.position,
-          width: width,
+          width: base,
           height: base,
           child: GestureDetector(
             onTap: () => _showStationDialog(
                 context, [for (final e in here) MapEntry(e.key, e.value)]),
-            // ExcludeSemantics so the GestureDetector stays a leaf and is
-            // reported as a button, like the single-species markers: the two
-            // images would otherwise become child nodes and the tappable
-            // marker would lose its role.
-            //
-            // The SizedBox is load-bearing too: a Stack whose children are
-            // all Positioned collapses to zero under loose constraints, and
-            // flutter_map does not impose tight ones.
+            // ExcludeSemantics keeps the GestureDetector a leaf, so it is
+            // still reported as a button. The SizedBox is load-bearing: an
+            // all-Positioned Stack collapses under loose constraints.
             child: ExcludeSemantics(
               child: SizedBox(
-                width: width,
+                width: base,
                 height: base,
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
                     for (int i = 0; i < here.length; i++)
-                      Positioned(
-                        left: i * step,
-                        bottom: 0,
-                        // Shrink by a fifth each step but never below half,
-                        // or a fourth species would be too small to tell.
-                        child: speciesIcon(here[i].key,
-                            size: base * (1 - 0.2 * i).clamp(0.5, 1.0)),
-                      ),
+                      () {
+                        // Size is the only cue, so shrink gently: a fifth
+                        // a step hit the floor by the fourth species.
+                        final size = base * (1 - 0.15 * i).clamp(0.5, 1.0);
+                        return Positioned(
+                          left: (base - size) / 2,
+                          bottom: 0,
+                          child: speciesIcon(here[i].key, size: size),
+                        );
+                      }(),
                   ],
                 ),
               ),
