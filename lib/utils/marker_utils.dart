@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import '../constants/app_constants.dart';
@@ -17,10 +19,6 @@ Widget speciesIcon(MushroomSpecies? species, {double size = 30}) {
   final bundled =
       asset == null ? pin : Image.asset(asset, width: size, height: size);
 
-  // Already-decoded bytes, fetched once by SpeciesService and served from
-  // disk afterwards. Drawn straight from memory: a couple of hundred markers
-  // each holding its own Image.network would be far more expensive, and
-  // would go to the network again on every launch.
   final bytes = SpeciesService.iconBytes[species.id];
   if (bytes != null) {
     return Image.memory(bytes,
@@ -32,10 +30,8 @@ Widget speciesIcon(MushroomSpecies? species, {double size = 30}) {
   return bundled;
 }
 
-/// Spots of one species that should actually be drawn.
-///
-/// Archivio passes species: null -- there it is a rainfall explorer, so it
-/// uses a deliberately low bar, no species threshold and no fruiting filter.
+/// Spots of one species that should actually be drawn. Archivio passes
+/// species: null -- there it is a rainfall explorer, not a forecast.
 List<CloudSpot> visibleSpots(
   List<CloudSpot> spots, {
   required MushroomSpecies? species,
@@ -62,7 +58,6 @@ List<CloudSpot> visibleSpots(
       .toList();
 }
 
-/// Archivio's markers: one species-less pin per station.
 List<Marker> buildMarkers({
   required List<CloudSpot> spots,
   required MushroomSpecies? species,
@@ -91,9 +86,7 @@ List<Marker> buildMarkers({
   ];
 }
 
-/// Groups the qualifying spots by station, keeping the species in JSON order.
-///
-/// Pure, so it can be tested without a map or a BuildContext.
+/// Spots regrouped by station. Pure, so it can be tested without a map.
 Map<String, List<MapEntry<MushroomSpecies, CloudSpot>>> groupSpotsByStation({
   required List<MushroomSpecies> species,
   required Map<String, List<CloudSpot>> spotsBySpecies,
@@ -121,9 +114,8 @@ String combinationKey(Iterable<MushroomSpecies> species) =>
     species.map((s) => s.id).join('-');
 
 /// Home's markers: ONE per station, carrying every species that qualifies
-/// there. The first species in the JSON is drawn largest and furthest back,
-/// each following one smaller and in front, so reordering the JSON reorders
-/// the stack.
+/// there. The image is ready-made in the data repo; if it is missing the
+/// icons are stacked here instead.
 List<Marker> buildCombinedMarkers({
   required List<MushroomSpecies> species,
   required Map<String, List<CloudSpot>> spotsBySpecies,
@@ -137,28 +129,32 @@ List<Marker> buildCombinedMarkers({
     for (final entry in byStation.entries)
       () {
         final here = entry.value;
+        final composite = _composite(here);
+        final width = base * (_aspect(composite ?? Uint8List(0)) ?? 1.0);
         return Marker(
           point: here.first.value.position,
-          width: base,
+          width: width,
           height: base,
           child: GestureDetector(
             onTap: () => _showStationDialog(
                 context, [for (final e in here) MapEntry(e.key, e.value)]),
             // ExcludeSemantics keeps the GestureDetector a leaf, so it is
-            // still reported as a button. The SizedBox is load-bearing: an
-            // all-Positioned Stack collapses under loose constraints.
+            // still reported as a button.
             child: ExcludeSemantics(
               child: SizedBox(
-                width: base,
+                width: width,
                 height: base,
-                child: _combinedImage(here) ??
+                child: composite != null
+                    ? Image.memory(composite,
+                        fit: BoxFit.contain, gaplessPlayback: true)
+                    :
                     Stack(
                       clipBehavior: Clip.none,
                       children: [
                         for (int i = 0; i < here.length; i++)
                           () {
-                            // Size is the only cue, so shrink gently: a fifth
-                            // a step hit the floor by the fourth species.
+                            // Size is the only cue: a fifth a step hit the
+                            // floor by the fourth species.
                             final size = base * (1 - 0.15 * i).clamp(0.5, 1.0);
                             return Positioned(
                               left: (base - size) / 2,
@@ -176,17 +172,20 @@ List<Marker> buildCombinedMarkers({
   ];
 }
 
-/// The ready-made image for this combination, or null to stack by hand.
-Widget? _combinedImage(
-    List<MapEntry<MushroomSpecies, CloudSpot>> here) {
-  final bytes = SpeciesService.compositeBytes[combinationKey(
-      [for (final e in here) e.key])];
-  if (bytes == null) return null;
-  return Image.memory(bytes, fit: BoxFit.contain, gaplessPlayback: true);
+/// The ready-made image for this combination, if it has been fetched.
+Uint8List? _composite(List<MapEntry<MushroomSpecies, CloudSpot>> here) =>
+    SpeciesService.compositeBytes[
+        combinationKey([for (final e in here) e.key])];
+
+/// A PNG's width over its height, read from the header before decoding.
+double? _aspect(Uint8List b) {
+  if (b.length < 24) return null;
+  int be32(int i) => (b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3];
+  final w = be32(16), h = be32(20);
+  return h == 0 ? null : w / h;
 }
 
-/// One station's card. Lists every species that qualifies there, because
-/// each has its own rain window and therefore its own cumulato.
+/// One station's card, listing every species that qualifies there.
 void _showStationDialog(
     BuildContext context, List<MapEntry<MushroomSpecies?, CloudSpot>> here) {
   final first = here.first.value;
@@ -217,7 +216,6 @@ void _showStationDialog(
   );
 }
 
-/// One line per species in a shared station card.
 Widget _speciesRow(MushroomSpecies species, CloudSpot spot) {
   final temp = spot.avgTemperature;
   return Padding(
@@ -238,10 +236,6 @@ Widget _speciesRow(MushroomSpecies species, CloudSpot spot) {
   );
 }
 
-/// Helper method to build station information widgets
-/// [showCumulato] is false when several species share the station: their rain
-/// totals and temperatures differ per species and are listed per row below, so
-/// repeating the first one's here would read as the station's own.
 List<Widget> _buildStationInfo(CloudSpot spot, {bool showCumulato = true}) {
   final infoLines = spot.info.split('\n');
   final List<Widget> widgets = [];
@@ -285,7 +279,6 @@ List<Widget> _buildStationInfo(CloudSpot spot, {bool showCumulato = true}) {
   return widgets;
 }
 
-/// Helper method to build the Maps button
 Widget _buildMapButton(CloudSpot spot) {
   return GestureDetector(
     onTap: () async {
@@ -320,7 +313,6 @@ Widget _buildMapButton(CloudSpot spot) {
   );
 }
 
-/// Helper method to build the rainfall data button
 Widget _buildRainfallButton(BuildContext context, CloudSpot spot) {
   return GestureDetector(
     onTap: () {
