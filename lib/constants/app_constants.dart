@@ -60,9 +60,9 @@ class AppConstants {
   static const int maxWarmthAccelerationDays = 4;
 
   // Stations without a thermometer get an interpolated temperature, which
-  // carries about a degree of error (RMSE 1.0 C, p95 2.0 C), so they are
-  // judged against a correspondingly wider band.
-  static const double estimatedTempMargin = 2.0;
+  // carries about a degree of error (RMSE 1.0 C), so they are judged against
+  // a band one degree wider. Two degrees, the p95, let through too much.
+  static const double estimatedTempMargin = 1.0;
   
   // UI constants
   static const Duration debounceDelay = Duration(milliseconds: 350);
